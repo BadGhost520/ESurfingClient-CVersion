@@ -77,8 +77,9 @@ char* uint642str(uint64_t num);
  * @brief 获取随机字节
  * @param buf 缓冲
  * @param len 长度
+ * @return 是否完整填充缓冲区
  */
-void get_rand_bytes(uint8_t* buf, size_t len);
+bool get_rand_bytes(uint8_t* buf, size_t len);
 
 /**
  * @brief XML 解析

@@ -189,19 +189,21 @@ char* uint642str(const uint64_t num)
     return result;
 }
 
-void get_rand_bytes(uint8_t* buf, const size_t len)
+bool get_rand_bytes(uint8_t* buf, const size_t len)
 {
-    if (!buf || !len) return;
+    if (!buf || !len) return false;
     memset(buf, 0, len);
 #ifdef _WIN32
-    if (len > UINT32_MAX) return;
+    if (len > UINT32_MAX) return false;
     HCRYPTPROV h_crypt_prov;
-    if (!CryptAcquireContext(&h_crypt_prov, NULL, NULL, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT)) return;
-    if (!CryptGenRandom(h_crypt_prov, (DWORD)len, buf)) memset(buf, 0, len);
+    if (!CryptAcquireContext(&h_crypt_prov, NULL, NULL, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT)) return false;
+    const bool ok = CryptGenRandom(h_crypt_prov, (DWORD)len, buf) != 0;
+    if (!ok) memset(buf, 0, len);
     CryptReleaseContext(h_crypt_prov, 0);
+    return ok;
 #else
     const int fd = open("/dev/urandom", O_RDONLY);
-    if (fd == -1) return;
+    if (fd == -1) return false;
     size_t offset = 0;
     while (offset < len)
     {
@@ -215,5 +217,6 @@ void get_rand_bytes(uint8_t* buf, const size_t len)
         offset += (size_t)n;
     }
     close(fd);
+    return offset == len;
 #endif
 }
