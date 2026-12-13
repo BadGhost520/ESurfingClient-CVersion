@@ -318,7 +318,11 @@ int work_supervisor(void)
      * 无关进程就没法通过通道下发"重新认证 / 应用新配置"这类动作
      */
     unsigned char token_bytes[16];
-    get_rand_bytes(token_bytes, sizeof(token_bytes));
+    if (!get_rand_bytes(token_bytes, sizeof(token_bytes)))
+    {
+        LOG_FATAL("无法生成控制通道令牌, 终止启动");
+        return 1;
+    }
     for (size_t i = 0; i < sizeof(token_bytes); i++)
     {
         snprintf(g_control_token + i * 2, 3, "%02x", token_bytes[i]);

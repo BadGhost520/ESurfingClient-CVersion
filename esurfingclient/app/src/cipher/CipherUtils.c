@@ -6,12 +6,20 @@
 
 char* bytes_2_hex(const uint8_t* bytes, const size_t len)
 {
-    if (!bytes || len == 0) return NULL;
+    if (!bytes || len == 0 || len > (SIZE_MAX - 1) / 2) return NULL;
     char* hex = s_malloc(len * 2 + 1);
     if (!hex) return NULL;
     for (size_t i = 0; i < len; i++) sprintf(hex + i * 2, "%02X", bytes[i]);
     hex[len * 2] = '\0';
     return hex;
+}
+
+static int hex_digit(char c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
 }
 
 uint8_t* hex_2_bytes(const char* hex, size_t* out_len)
@@ -24,8 +32,14 @@ uint8_t* hex_2_bytes(const char* hex, size_t* out_len)
     if (!bytes) return NULL;
     for (size_t i = 0; i < byte_len; i++)
     {
-        const char byte_str[3] = {hex[i * 2], hex[i * 2 + 1], '\0'};
-        bytes[i] = (uint8_t)strtol(byte_str, NULL, 16);
+        const int high = hex_digit(hex[i * 2]);
+        const int low = hex_digit(hex[i * 2 + 1]);
+        if (high < 0 || low < 0)
+        {
+            s_free(bytes);
+            return NULL;
+        }
+        bytes[i] = (uint8_t)((high << 4) | low);
     }
     *out_len = byte_len;
     return bytes;
@@ -67,11 +81,13 @@ size_t s_strlen(const char* str)
 
 uint8_t* pkcs7_padding(const uint8_t* data, const size_t data_len, const size_t block_size, size_t* out_len)
 {
-    if (!data || !out_len || block_size == 0) return NULL;
+    if (!data || !out_len || block_size == 0 || block_size > UINT8_MAX) return NULL;
     size_t padding = block_size - data_len % block_size;
     if (padding == 0) padding = block_size;
+    if (data_len > SIZE_MAX - padding) return NULL;
     const size_t padded_len = data_len + padding;
     uint8_t* padded = s_malloc(padded_len);
+    if (!padded) return NULL;
     memcpy(padded, data, data_len);
     memset(padded + data_len, (uint8_t)padding, padding);
     *out_len = padded_len;
@@ -95,8 +111,10 @@ uint8_t* pad_2_multiple(const uint8_t* data, const size_t data_len, const size_t
 {
     if (!data || !out_len || multiple == 0) return NULL;
     const size_t padding = (multiple - data_len % multiple) % multiple;
+    if (data_len > SIZE_MAX - padding) return NULL;
     const size_t padded_len = data_len + padding;
     uint8_t* padded = s_calloc(padded_len, 1);
+    if (!padded) return NULL;
     memcpy(padded, data, data_len);
     *out_len = padded_len;
     return padded;

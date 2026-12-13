@@ -20,6 +20,7 @@
 #include <windows.h>
 #endif
 
+#define MAX_CONFIG_FILE_SIZE (1024L * 1024L)
 #define DIALER_CONFIG_FILE "ESurfingClient.json"
 
 #ifdef __OPENWRT__
@@ -373,6 +374,27 @@ bool cfg_take_apply_request(void)
     return true;
 }
 
+#ifdef __OPENWRT__
+static bool parse_hex_uint32(const char* str, uint32_t* value)
+{
+    if (str[0] == '0' && (str[1] == 'x' || str[1] == 'X')) str += 2;
+    uint32_t result = 0;
+    if (!*str) return false;
+    for (; *str; str++)
+    {
+        unsigned digit;
+        if (*str >= '0' && *str <= '9') digit = *str - '0';
+        else if (*str >= 'a' && *str <= 'f') digit = *str - 'a' + 10;
+        else if (*str >= 'A' && *str <= 'F') digit = *str - 'A' + 10;
+        else return false;
+        if (result > UINT32_MAX / 16) return false;
+        result = result * 16 + digit;
+    }
+    *value = result;
+    return true;
+}
+#endif
+
 /**
  * @brief 读取配置文件的原文
  *
@@ -386,10 +408,8 @@ char* read_cfg_file(void)
     FILE* file = fopen(config_file, "rb");
     if (file == NULL) return NULL;
 
-    fseek(file, 0, SEEK_END);
-    const long len = ftell(file);
-    fseek(file, 0, SEEK_SET);
-    if (len <= 0)
+    const long len = fseek(file, 0, SEEK_END) == 0 ? ftell(file) : -1;
+    if (len <= 0 || len > MAX_CONFIG_FILE_SIZE || fseek(file, 0, SEEK_SET) != 0)
     {
         fclose(file);
         return NULL;
@@ -532,6 +552,12 @@ bool load_cfg(void)
     FILE* cfg_file = fopen(config_file, "r");
     if (!cfg_file || fgetc(cfg_file) == EOF)
     {
+        if (cfg_file)
+        {
+            const int failed = ferror(cfg_file);
+            fclose(cfg_file);
+            if (failed) return false;
+        }
         LOG_ERROR("无法打开配置文件或配置文件为空: %s", config_file);
         LOG_DEBUG("创建新的默认配置文件");
         FILE* new_cfg = fopen(config_file, "w");
@@ -546,11 +572,8 @@ bool load_cfg(void)
         return false;
     }
 
-    fseek(cfg_file, 0, SEEK_END);
-    const long len = ftell(cfg_file);
-    fseek(cfg_file, 0, SEEK_SET);
-
-    if (len < 0)
+    const long len = fseek(cfg_file, 0, SEEK_END) == 0 ? ftell(cfg_file) : -1;
+    if (len < 0 || len > MAX_CONFIG_FILE_SIZE || fseek(cfg_file, 0, SEEK_SET) != 0)
     {
         LOG_ERROR("读取配置文件失败: %s", config_file);
         fclose(cfg_file);
@@ -671,7 +694,14 @@ bool load_cfg(void)
         usable = false;
     }
 
-    const uint8_t cnt = cJSON_GetArraySize(accounts);
+    const int count = cJSON_IsArray(accounts) ? cJSON_GetArraySize(accounts) : 0;
+    if (count > INT8_MAX)
+    {
+        LOG_ERROR("账号数量超过上限 %d", INT8_MAX);
+        cJSON_Delete(cfg_json);
+        return false;
+    }
+    const uint8_t cnt = (uint8_t)count;
 
     int8_t valid_cnt = 0;
 
@@ -749,7 +779,11 @@ bool load_cfg(void)
             }
             if (mark->valuestring[0] != '\0')
             {
-                login->mark = strtoul(mark->valuestring, NULL, 16);
+                if (!parse_hex_uint32(mark->valuestring, &login->mark))
+                {
+                    LOG_WARN("配置 %" PRIu8 " 的 mark 无效, 跳过该配置", i + 1);
+                    continue;
+                }
                 login->use_cus_mark = true;
                 use_cus_mark = true;
                 LOG_DEBUG("使用自定义标记值: %" PRIu32 " (0x%x)", login->mark, login->mark);
