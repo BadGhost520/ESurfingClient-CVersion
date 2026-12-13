@@ -328,11 +328,19 @@ int service_uninstall(void)
     }
 
     char cmd[300];
-    snprintf(cmd, sizeof(cmd), "systemctl stop %s.service 2>/dev/null", SERVICE_NAME);
-    system(cmd);
+    snprintf(cmd, sizeof(cmd), "systemctl stop %s.service", SERVICE_NAME);
+    if (system(cmd) != 0)
+    {
+        fprintf(stderr, "[ERROR] systemctl stop 失败, 保留服务文件\n");
+        return -1;
+    }
 
-    snprintf(cmd, sizeof(cmd), "systemctl disable %s.service 2>/dev/null", SERVICE_NAME);
-    system(cmd);
+    snprintf(cmd, sizeof(cmd), "systemctl disable %s.service", SERVICE_NAME);
+    if (system(cmd) != 0)
+    {
+        fprintf(stderr, "[ERROR] systemctl disable 失败, 保留服务文件\n");
+        return -1;
+    }
 
     char serviceFilePath[256];
     snprintf(serviceFilePath, sizeof(serviceFilePath),
@@ -352,7 +360,11 @@ int service_uninstall(void)
         return -1;
     }
 
-    system("systemctl daemon-reload");
+    if (system("systemctl daemon-reload") != 0)
+    {
+        fprintf(stderr, "[ERROR] systemctl daemon-reload 失败\n");
+        return -1;
+    }
     printf("[SUCCESS] 服务 '%s' 已卸载\n", SERVICE_NAME);
     return 0;
 }
