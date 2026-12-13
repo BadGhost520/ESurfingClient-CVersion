@@ -170,10 +170,18 @@ static void header_name_normalize(const char* header, char* out, const size_t ou
     out[n] = '\0';
 }
 
+#define MAX_HTTP_BODY_SIZE (256U * 1024U)
+
 size_t header_cb(const void* contents, const size_t size, const size_t nmemb, void* userdata)
 {
+    if (!size || !nmemb || nmemb > SIZE_MAX / size) return 0;
     const size_t real_size = size * nmemb;
-    const char* header = contents;
+    /** libcurl 的响应头不保证以空字符结尾。 */
+    if (real_size == SIZE_MAX) return 0;
+    char* header = malloc(real_size + 1);
+    if (!header) return 0;
+    memcpy(header, contents, real_size);
+    header[real_size] = '\0';
     curl_resp_t* resp = userdata;
 
     /**
@@ -259,13 +267,20 @@ size_t header_cb(const void* contents, const size_t size, const size_t nmemb, vo
         }
     }
 
+    free(header);
     return real_size;
 }
 
 size_t write_cb(const void* contents, const size_t size, const size_t nmemb, void* userdata)
 {
     curl_resp_t* resp = userdata;
+    if (!size || !nmemb || nmemb > SIZE_MAX / size) return 0;
     const size_t real_size = size * nmemb;
+    if (resp->body_size > MAX_HTTP_BODY_SIZE || real_size > MAX_HTTP_BODY_SIZE - resp->body_size)
+    {
+        LOG_WARN("HTTP 响应体超过 %u 字节, 中止读取", MAX_HTTP_BODY_SIZE);
+        return 0;
+    }
     char* ptr = realloc(resp->body_data, resp->body_size + real_size + 1);
 
     if (!ptr) return 0;

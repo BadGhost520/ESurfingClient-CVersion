@@ -169,14 +169,14 @@ bytes_t str2bytes(const char* str)
 uint64_t str2uint64(const char* str)
 {
     if (!str) return 0;
-    while (isspace(*str)) str++;
-    if (*str == '\0') return 0;
+    while (isspace((unsigned char)*str)) str++;
+    if (*str == '\0' || *str == '-') return 0;
     char* end_ptr;
     errno = 0;
-    const uint64_t value = strtoll(str, &end_ptr, 10);
+    const uint64_t value = strtoull(str, &end_ptr, 10);
     if (errno == ERANGE) return 0;
     if (end_ptr == str) return 0;
-    while (isspace(*end_ptr)) end_ptr++;
+    while (isspace((unsigned char)*end_ptr)) end_ptr++;
     if (*end_ptr != '\0') return 0;
     return value;
 }
@@ -191,15 +191,29 @@ char* uint642str(const uint64_t num)
 
 void get_rand_bytes(uint8_t* buf, const size_t len)
 {
+    if (!buf || !len) return;
+    memset(buf, 0, len);
 #ifdef _WIN32
+    if (len > UINT32_MAX) return;
     HCRYPTPROV h_crypt_prov;
     if (!CryptAcquireContext(&h_crypt_prov, NULL, NULL, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT)) return;
-    CryptGenRandom(h_crypt_prov, len, buf);
+    if (!CryptGenRandom(h_crypt_prov, (DWORD)len, buf)) memset(buf, 0, len);
     CryptReleaseContext(h_crypt_prov, 0);
 #else
     const int fd = open("/dev/urandom", O_RDONLY);
     if (fd == -1) return;
-    read(fd, buf, len);
+    size_t offset = 0;
+    while (offset < len)
+    {
+        const ssize_t n = read(fd, buf + offset, len - offset);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0)
+        {
+            memset(buf, 0, len);
+            break;
+        }
+        offset += (size_t)n;
+    }
     close(fd);
 #endif
 }
